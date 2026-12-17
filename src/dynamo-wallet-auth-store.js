@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { GetItemCommand, PutItemCommand, UpdateItemCommand } from "@aws-sdk/client-dynamodb";
+import { GetItemCommand, PutItemCommand, TransactWriteItemsCommand, UpdateItemCommand } from "@aws-sdk/client-dynamodb";
 import { isContractAccount } from "./wallet-auth.js";
 
 const hash = value => createHash("sha256").update(value).digest("base64url");
@@ -78,13 +78,19 @@ export function createDynamoWalletAuthStore({ client, tableName, origin, network
   // receives a recovery retry here; ambiguous writes must fail closed.
   async function send(Command, input, conditional = false) {
     try {
-      const output = await client.send(new Command({ TableName: tableName, ...input }), {
+      const parameters = Command === TransactWriteItemsCommand ? input : { TableName: tableName, ...input };
+      const output = await client.send(new Command(parameters), {
         abortSignal: AbortSignal.timeout(3000)
       });
       if (!output || typeof output !== "object" || Array.isArray(output)) throw new WalletAuthStateUnavailable();
       return output;
     } catch (error) {
       if (conditional && error?.name === "ConditionalCheckFailedException") return null;
+      if (conditional && error?.name === "TransactionCanceledException" && Array.isArray(error.CancellationReasons)) {
+        const reasons = error.CancellationReasons.map(reason => reason?.Code);
+        if (reasons.includes("ConditionalCheckFailed") &&
+            reasons.every(code => code === "None" || code === "ConditionalCheckFailed")) return null;
+      }
       throw new WalletAuthStateUnavailable();
     }
   }
@@ -97,6 +103,7 @@ export function createDynamoWalletAuthStore({ client, tableName, origin, network
   }
 
   return Object.freeze({
+    matchesScope: (expectedOrigin, expectedNetwork) => enabled && expectedOrigin === origin && expectedNetwork === network,
     // Global per-origin/network ceiling. Call only from the trusted server
     // before costly authority work. It is not a substitute for edge abuse controls.
     async admitChallenge() {
@@ -141,6 +148,64 @@ export function createDynamoWalletAuthStore({ client, tableName, origin, network
         nonce: item.nonce?.S, challenge: item.challenge?.S, credentialId: item.credentialId?.S, policyId: item.policyId?.S };
       if (!boundedPolicy(attempt)) throw new WalletAuthStateUnavailable();
       return Object.freeze(attempt);
+    },
+    async cancelChallenge(browserToken) {
+      const Key = stateKey("challenge", browserToken);
+      await send(UpdateItemCommand, {
+        Key,
+        UpdateExpression: "SET #kind = :cancelled REMOVE account, nonce, challenge, credentialId, policyId, sessionId",
+        ConditionExpression: "#scope = :scope AND #kind IN (:challenge, :consumed, :active, :cancelled)",
+        ExpressionAttributeNames: { "#kind": "kind", "#scope": "scope" },
+        ExpressionAttributeValues: { ":scope": text(scope), ":challenge": text("challenge"), ":consumed": text("consumed"),
+          ":active": text("active"), ":cancelled": text("cancelled") }
+      }, true);
+    },
+    // Atomically bind the freshly verified session to the exact un-cancelled
+    // attempt that was consumed before verification began.
+    async commitVerifiedSession(challengeToken, challengeExpires, sessionToken, session) {
+      const Key = stateKey("challenge", challengeToken);
+      const sessionKey = stateKey("session", sessionToken);
+      if (!exact(session, sessionKeys) || session.network !== network || !isContractAccount(session.account) ||
+          !checkExpiry(session.expires, 300_000)) throw new TypeError("Invalid wallet session");
+      if (!checkExpiry(challengeExpires, 90_000)) return false;
+      const item = { ...row("session", sessionKey, session.expires), account: text(session.account),
+        fenceId: Key.id };
+      const committed = await send(TransactWriteItemsCommand, {
+        TransactItems: [
+          { Update: { TableName: tableName, Key,
+            UpdateExpression: "SET #kind = :active, #expires = :expires, #ttl = :ttl, sessionId = :sessionId",
+            ConditionExpression: "#scope = :scope AND #kind = :consumed AND #expires = :attemptExpires AND #expires > :now",
+            ExpressionAttributeNames: { "#kind": "kind", "#scope": "scope", "#expires": "expires", "#ttl": "ttl" },
+            ExpressionAttributeValues: { ":scope": text(scope), ":consumed": text("consumed"), ":active": text("active"),
+              ":attemptExpires": number(challengeExpires), ":now": number(clock()), ":expires": number(session.expires),
+              ":ttl": number(Math.ceil(session.expires / 1000)), ":sessionId": sessionKey.id }
+          } },
+          { Put: { TableName: tableName, Item: item, ConditionExpression: "attribute_not_exists(id)" } }
+        ]
+      }, true);
+      // A transaction response can arrive after the short challenge expires.
+      return !!committed && challengeExpires > clock();
+    },
+    async getFencedSession(browserToken) {
+      const Key = stateKey("session", browserToken);
+      const { Item } = await send(GetItemCommand, { Key, ConsistentRead: true });
+      if (Item === undefined) return null;
+      if (Item?.kind?.S === "revoked") {
+        checkRecord(Item, Key, "revoked", 300_000);
+        return null;
+      }
+      const expires = checkRecord(Item, Key, "session", 300_000);
+      if (!expires) return null;
+      const fence = Item.fenceId?.S;
+      const prefix = "challenge#" + scope + "#";
+      if (!isContractAccount(Item.account?.S) || typeof fence !== "string" ||
+          !fence.startsWith(prefix) || !token(fence.slice(prefix.length))) throw new WalletAuthStateUnavailable();
+      const fenceKey = { id: text(fence) };
+      const { Item: gate } = await send(GetItemCommand, { Key: fenceKey, ConsistentRead: true });
+      if (!gate || gate.kind?.S === "cancelled") return null;
+      if (gate.sessionId?.S !== Key.id.S || checkRecord(gate, fenceKey, "active", 300_000) !== expires ||
+          expires <= clock()) return null;
+      return Object.freeze({ account: Item.account.S, network, expires });
     },
     // Only a separately approved wallet authority may justify calling this.
     async putSession(browserToken, session) {
