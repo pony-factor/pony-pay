@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Public activity · Pony Pay</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/activity/activity.js" type="module"></script>
+</head>
+<body>
+<main class="frame">
+  <h1>Public transaction activity</h1>
+  <p>Read-only history from StellarExpert. A lookup sends the public address to the provider; it does not sign in or send a payment.</p>
+  <form id="lookup">
+    <label for="network">Network</label>
+    <select id="network"><option value="testnet">Testnet</option><option value="public">Mainnet</option></select>
+    <label for="address">Public account or contract address</label>
+    <input id="address" required pattern="[GC][A-Z2-7]{55}" maxlength="56" autocomplete="off" spellcheck="false">
+    <button type="submit">Look up</button>
+  </form>
+  <p id="status" role="status" aria-live="polite">Choose a network and enter an address.</p>
+  <ol id="transactions" aria-label="Transactions"></ol>
+  <button id="older" type="button" hidden>Older transactions</button>
+</main>
+</body>
+</html>

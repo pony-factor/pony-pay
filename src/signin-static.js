@@ -6,6 +6,8 @@ const files = new Map([
   ["/signin/", ["signin/index.html", html]],
   ["/signin/signin.css", ["signin/signin.css", css]],
   ["/signin/signin.js", ["signin/signin.js", "text/javascript; charset=utf-8"]],
+  ["/activity/", ["activity/index.html", html]],
+  ["/activity/activity.js", ["activity/activity.js", "text/javascript; charset=utf-8"]],
   ["/style.css", ["style.css", css]],
 ]);
 
