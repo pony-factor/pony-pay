@@ -1,9 +1,10 @@
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
+import { handlePrivateMetadata, metadataRoute } from "./private-metadata-route.js";
 import { createWalletAuth } from "./wallet-auth.js";
 import { ApiError, createStellarExpert } from "./stellar-expert.js";
 
-export function createApp({ stellarExpert = createStellarExpert(), walletAuth } = {}) {
+export function createApp({ stellarExpert = createStellarExpert(), walletAuth, privateMetadata } = {}) {
   const authenticate = createWalletAuth(walletAuth);
   return createServer(async (request, response) => {
     function send(status, payload, additional = {}) {
@@ -20,6 +21,9 @@ export function createApp({ stellarExpert = createStellarExpert(), walletAuth } 
     if (request.url?.startsWith("/api/v1/auth/")) {
       try { return await authenticate(request, send); }
       catch { return send(500, { error: "internal_error" }); }
+    }
+    if (request.url === metadataRoute) {
+      return handlePrivateMetadata(request, send, authenticate.getSession, privateMetadata);
     }
     if (request.method !== "GET") return send(405, { error: "method_not_allowed" }, { allow: "GET" });
     if (request.url === "/health") return send(200, { status: "ok" });

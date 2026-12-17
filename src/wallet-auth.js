@@ -61,16 +61,24 @@ export function createWalletAuth({ origin, network, authority, now = Date.now } 
   const rpId = url.hostname;
   const pending = new Map(), sessions = new Map();
   const challengeAge = 90, sessionAge = 300;
-  return async (request, send) => {
+  function getSession(request, { requireOrigin = true } = {}) {
+    if ((requireOrigin || request.headers.origin !== undefined) && request.headers.origin !== origin) {
+      return { status: 403, error: "origin_not_allowed" };
+    }
+    const browser = getCookie(request, "session");
+    const session = browser && sessions.get(hash(browser));
+    if (!session || session.expires <= now()) return { status: 401, error: "authentication_required" };
+    return { principal: Object.freeze({ account: session.account, network: session.network }) };
+  }
+  const handler = async (request, send) => {
     if (request.headers.origin !== origin) return send(403, { error: "origin_not_allowed" });
     if (request.method !== "POST") return send(405, { error: "method_not_allowed" }, { allow: "POST" });
     const route = request.url.slice(authPrefix.length);
     if (!["challenge", "finish", "session"].includes(route)) return send(404, { error: "route_not_found" });
     for (const map of [pending, sessions]) for (const [id, row] of map) if (row.expires <= now()) map.delete(id);
     if (route === "session") {
-      const session = sessions.get(hash(getCookie(request, "session") ?? ""));
-      if (!session) return send(401, { error: "authentication_required" });
-      return send(200, { network: session.network, account: session.account });
+      const { principal, status, error } = getSession(request);
+      return principal ? send(200, principal) : send(status, { error });
     }
     const body = await json(request);
     if (!body) return send(400, { error: "invalid_request" });
@@ -126,4 +134,6 @@ export function createWalletAuth({ origin, network, authority, now = Date.now } 
       "set-cookie": [cookie("session", session, sessionAge), cookie("challenge", "", 0)]
     });
   };
+  handler.getSession = getSession;
+  return handler;
 }
