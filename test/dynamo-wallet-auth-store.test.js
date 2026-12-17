@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fakeWalletDynamo } from "../test-support/dynamo-wallet-auth-fixture.js";
 import { createDynamoWalletAuthStore, WalletAuthStateUnavailable } from "../src/dynamo-wallet-auth-store.js";
 
 const tableName = "SyntheticWalletAuth";
@@ -9,68 +10,8 @@ const account = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
 const token = byte => Buffer.alloc(32, byte).toString("base64url");
 const credentialId = Buffer.from("synthetic device ID").toString("base64url");
 
-function fakeDynamo() {
-  const rows = new Map(), calls = [];
-  let error;
-  const reject = () => {
-    const failure = new Error("Conditional refusal");
-    failure.name = "ConditionalCheckFailedException";
-    throw failure;
-  };
-  const client = () => ({
-    async send(command, options) {
-      assert.ok(options.abortSignal instanceof AbortSignal);
-      await Promise.resolve();
-      const { input } = command;
-      calls.push(input);
-      assert.equal(input.TableName, tableName);
-      if (error) throw error;
-      const id = input.Key?.id.S ?? input.Item?.id.S;
-      const old = rows.get(id);
-      if (command.constructor.name === "PutItemCommand") {
-        assert.equal(input.ConditionExpression, "attribute_not_exists(id)");
-        if (old) reject();
-        rows.set(id, structuredClone(input.Item));
-        return {};
-      }
-      if (command.constructor.name === "GetItemCommand") {
-        assert.equal(input.ConsistentRead, true);
-        return old ? { Item: structuredClone(old) } : {};
-      }
-      assert.equal(command.constructor.name, "UpdateItemCommand");
-      const values = input.ExpressionAttributeValues;
-      if (values[":consumed"]) {
-        assert.equal(input.ReturnValues, "ALL_OLD");
-        assert.equal(input.ConditionExpression, "#kind = :kind AND #scope = :scope AND #expires > :now");
-        if (old?.kind.S !== values[":kind"].S || old.scope.S !== values[":scope"].S ||
-            Number(old.expires.N) <= Number(values[":now"].N)) reject();
-        const kept = structuredClone(old);
-        kept.kind = values[":consumed"];
-        for (const name of ["account", "nonce", "challenge", "credentialId", "policyId"]) delete kept[name];
-        rows.set(id, kept);
-        return { Attributes: structuredClone(old) };
-      }
-      if (values[":revoked"]) {
-        assert.match(input.UpdateExpression, /REMOVE account$/);
-        if (!old || old.scope.S !== values[":scope"].S || !["session", "revoked"].includes(old.kind.S)) reject();
-        rows.set(id, { id: input.Key.id, kind: values[":revoked"], scope: values[":scope"],
-          expires: values[":expires"], ttl: values[":ttl"] });
-        return {};
-      }
-      assert.match(input.UpdateExpression, /ADD #count :one$/);
-      assert.match(input.ConditionExpression, /#count < :limit\)$/);
-      const count = Number(old?.count.N ?? "0");
-      if (old && (old.kind.S !== values[":kind"].S || old.scope.S !== values[":scope"].S ||
-        old.expires.N !== values[":expires"].N || count < 0 || count >= Number(values[":limit"].N))) reject();
-      rows.set(id, { id: input.Key.id, kind: values[":kind"], scope: values[":scope"],
-        expires: values[":expires"], ttl: values[":ttl"], count: { N: String(count + 1) } });
-      return {};
-    }
-  });
-  return { client, rows, calls, fail: reason => { error = reason; } };
-}
 function fixture() {
-  const fake = fakeDynamo();
+  const fake = fakeWalletDynamo(tableName);
   let time = 1_800_000_000_000;
   const factory = options => createDynamoWalletAuthStore({
     client: fake.client(), tableName, origin, network, now: () => time, minuteLimit: 3, ...options

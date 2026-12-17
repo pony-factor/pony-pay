@@ -82,12 +82,10 @@ metadata, initiate WebAuthn, or accept a request header or environment flag
 as authorization. `/api/health` only reports liveness, not wallet readiness.
 
 Live sign-in still needs a reviewed, network-pinned wallet authority and a
-shared durable store with atomic challenge creation/consumption, session
-expiry/revocation and scoped rate limits across concurrent deployments. The
-existing process-local maps and private metadata repository do not provide
-that boundary. Browser enrollment and a real deployment verification are
-separate. Do not switch readiness to true until all of those prerequisites
-are tested together.
+deliberately configured [shared state and fenced HTTP flow](wallet-auth-state.md).
+Those components are opt-in dependencies and are not configured on Vercel.
+Enroll real browser credentials and verify the assembled flow across replicas
+before switching readiness to true.
 
 Never enable a synthetic policy outside a disposable test. To test
 production-like user verification locally, serve with TLS, use a disposable

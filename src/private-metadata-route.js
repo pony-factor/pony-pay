@@ -25,7 +25,7 @@ export async function handlePrivateMetadata(request, send, getSession, store) {
   const writing = request.method === "PUT";
   if (!writing && request.method !== "GET") return send(405, { error: "method_not_allowed" }, { allow: "GET, PUT" });
   if (!getSession || !store) return send(503, { error: "private_metadata_unavailable" });
-  const { principal, status, error } = getSession(request, { requireOrigin: writing });
+  const { principal, status, error } = await getSession(request, { requireOrigin: writing });
   if (!principal) return send(status, { error });
 
   try {
