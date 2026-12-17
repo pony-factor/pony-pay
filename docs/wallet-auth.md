@@ -60,3 +60,21 @@ or the test fixture into affirmative owner decisions. The production-serving
 route, shared atomic challenge/session store, rate controls, and browser
 credentials/enrollment flow must be linked and verified separately. The stock
 server and Vercel remain unconfigured by this change.
+
+## First-party browser entry point
+
+Open `/signin/`. It checks the first-party readiness route before displaying
+the passkey form; no sanctioned provider or unavailable route means no form.
+When configured, it requests an assertion for the existing credential and
+shows only the wallet account and network returned by the authenticated
+session. The browser neither enrolls a credential nor asks for funds or keys.
+The same-origin logout route expires both host-only cookies and removes the
+current server-side session. Unconfirmed logout clears the visible account
+without claiming the server session ended. There are no third-party requests.
+
+The stock app reports unavailable. The Vercel build includes the entry page,
+but production auth endpoints, reviewed wallet policies, and enrollment remain
+separate prerequisites. Never enable a synthetic policy outside a disposable
+test. To test production-like user verification locally, serve with TLS, use
+a disposable Chromium virtual authenticator, and inject only synthetic
+credential policy and authorization adapters.

@@ -1,0 +1,10 @@
+.signin { padding-block: 3rem; max-width: 42rem; }
+.signin h1 { font-size: clamp(2.2rem, 7vw, 4rem); }
+.signin form, .signin section { padding: clamp(1rem, 4vw, 1.8rem); border: 1px solid var(--line); border-radius: 1.2rem; }
+.signin label { display: block; font-weight: 700; }
+.signin input { width: 100%; min-height: 3rem; margin-block: .4rem .7rem; font: inherit; border-radius: .35rem; border: 1px solid #87958b; padding: .5rem; }
+.signin button { border: 0; cursor: pointer; font: inherit; font-weight: 800; }
+.signin button:focus-visible, .signin input:focus-visible { outline: 3px solid #ccb2ff; outline-offset: 3px; }
+.signin button:disabled { cursor: wait; opacity: .7; }
+.signin dd { margin-inline-start: 0; margin-block-end: .6rem; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
