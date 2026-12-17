@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Pony Pay",
+  "version": "0.1.0",
+  "description": "Read-only Stellar balances and recent activity. No wallet keys or signing.",
+  "action": { "default_popup": "popup.html", "default_title": "Pony Pay" },
+  "content_security_policy": { "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'" }
+}

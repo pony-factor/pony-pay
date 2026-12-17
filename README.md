@@ -41,3 +41,27 @@ lookup is not proof of account ownership, authorization, or settlement.
 Future signed operations must verify authorization independently of this
 read-only index. No transactions, signing, seed phrases, or account creation
 are implemented.
+
+## Browser extension (prelaunch)
+
+The Chromium Manifest V3 popup is in `extension/`. It is a read-only viewer,
+not a wallet. The prelaunch build has no host access and shows a labeled
+offline demo: the current public site does not serve the Stellar read routes.
+The extension does not sign, send, accept keys, request login, persist
+addresses, or show personal profiles.
+
+Create a disposable unpacked package with
+`node scripts/build-extension.mjs prelaunch`. For development only,
+start the Pony Pay Node API on its default loopback port and run
+`node scripts/build-extension.mjs local`. The script prints the package
+directory. Load that directory as an unpacked extension in a disposable
+Chromium profile; do not distribute the local build. Its one host permission
+is loopback, with a content-security policy and runtime limited to
+`http://127.0.0.1:3000`. Do not run the popup against an untrusted process on
+that port. No origin setting is exposed.
+
+Submitting a checksum-valid public G-address or C-address in the local build
+sends that address to Pony Pay, whose backend queries StellarExpert. Use
+Testnet for testing. Mainnet can report that its provider plan is unavailable.
+The popup never treats an unavailable response as a zero balance or a
+transaction as proof of success. Clicking the demo does not submit anything.
