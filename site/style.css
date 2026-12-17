@@ -327,3 +327,5 @@ footer.bar {
     scroll-behavior: auto;
   }
 }
+
+#transactions li { overflow-wrap: anywhere; }

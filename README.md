@@ -65,3 +65,13 @@ sends that address to Pony Pay, whose backend queries StellarExpert. Use
 Testnet for testing. Mainnet can report that its provider plan is unavailable.
 The popup never treats an unavailable response as a zero balance or a
 transaction as proof of success. Clicking the demo does not submit anything.
+
+### Public activity page
+
+With the local Node server running, open `http://localhost:3000/activity/`.
+Select the network and enter a public Stellar account or contract address.
+The page only reads the existing same-origin activity API. It does not store
+the address or request authority, and it does not send a transaction. The
+lookup sends the public address to StellarExpert through the server. The
+page is not included in the static Vercel build; the public proxy is not
+enabled there.
