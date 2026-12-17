@@ -1,0 +1,23 @@
+:root { color-scheme: light dark; font: 14px/1.48 system-ui, sans-serif; }
+[hidden] { display: none !important; }
+body { margin: 0; inline-size: min(350px, 100vw); box-sizing: border-box; }
+main { padding: 16px; }
+header { display: flex; gap: 12px; align-items: center; }
+.mark { display: grid; place-items: center; inline-size: 42px; block-size: 42px; border-radius: 12px; background: #6c36a8; color: white; font-size: 23px; font-weight: 750; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 21px; }
+h2 { font-size: 17px; }
+h3 { font-size: 14px; margin-top: 14px; }
+.eyebrow, .fine, #privacy { font-size: 12px; }
+#mode, form, #demo, #status, #results, #privacy { margin-top: 12px; }
+form { display: grid; gap: 6px; }
+input, select, button { font: inherit; min-block-size: 38px; border-radius: 8px; border: 1px solid currentColor; box-sizing: border-box; }
+input, select { width: 100%; padding: 6px 8px; }
+button { padding: 5px 12px; cursor: pointer; }
+form button { margin-top: 4px; background: #6c36a8; color: white; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+#results { border-top: 1px solid GrayText; padding-top: 12px; }
+#result-address, li { overflow-wrap: anywhere; }
+#result-address { font: 11px/1.5 ui-monospace, monospace; }
+ul { margin: 4px 0 10px; padding-left: 17px; }
+li + li { margin-top: 5px; }
