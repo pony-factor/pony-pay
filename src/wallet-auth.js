@@ -52,7 +52,10 @@ async function json(request) {
 // implementation must validate WebAuthn AND current account-policy execution
 // for the exact attempt, not translate a client assertion into "verified".
 export function createWalletAuth({ origin, network, authority, now = Date.now } = {}) {
-  if (authority === undefined) return (_request, send) => send(503, { error: "wallet_auth_unavailable" });
+  if (authority === undefined) return (request, send) =>
+    request.method === "GET" && request.url === authPrefix + "status"
+      ? send(200, { available: false })
+      : send(503, { error: "wallet_auth_unavailable" });
   const url = new URL(origin);
   if (url.protocol !== "https:" || url.origin !== origin || !["public", "testnet"].includes(network) ||
       typeof authority.prepare !== "function" || typeof authority.verify !== "function") {
@@ -71,11 +74,23 @@ export function createWalletAuth({ origin, network, authority, now = Date.now } 
     return { principal: Object.freeze({ account: session.account, network: session.network }) };
   }
   const handler = async (request, send) => {
+    if (request.method === "GET" && request.url === authPrefix + "status" &&
+        (request.headers.origin === undefined || request.headers.origin === origin))
+      return send(200, { available: true, network });
     if (request.headers.origin !== origin) return send(403, { error: "origin_not_allowed" });
     if (request.method !== "POST") return send(405, { error: "method_not_allowed" }, { allow: "POST" });
     const route = request.url.slice(authPrefix.length);
-    if (!["challenge", "finish", "session"].includes(route)) return send(404, { error: "route_not_found" });
+    if (!["challenge", "finish", "session", "logout"].includes(route)) return send(404, { error: "route_not_found" });
     for (const map of [pending, sessions]) for (const [id, row] of map) if (row.expires <= now()) map.delete(id);
+    if (route === "logout") {
+      const browser = getCookie(request, "session");
+      const challenge = getCookie(request, "challenge");
+      if (browser) sessions.delete(hash(browser));
+      if (challenge) pending.delete(hash(challenge));
+      return send(200, { signedOut: true }, {
+        "set-cookie": [cookie("session", "", 0), cookie("challenge", "", 0)]
+      });
+    }
     if (route === "session") {
       const { principal, status, error } = getSession(request);
       return principal ? send(200, principal) : send(status, { error });

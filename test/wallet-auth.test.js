@@ -245,3 +245,39 @@ test("pinned wallet authority serves one real locally signed synthetic session",
   const session = outcomes.find(result => result.ok);
   assert.deepEqual(await (await post("session", {}, cookie(session))).json(), input);
 });
+
+test("browser readiness and logout use the first-party server and revoke session replay", async t => {
+  const f = fixture();
+  const app = createApp({ walletAuth: f.walletAuth }).listen(0, "127.0.0.1");
+  await once(app, "listening");
+  t.after(() => new Promise(resolve => app.close(resolve)));
+  const base = `http://127.0.0.1:${app.address().port}`;
+  const api = base + "/api/v1/auth/";
+  const page = await fetch(base + "/signin/");
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Sign in with passkey/);
+  const code = await fetch(base + "/signin/signin.js");
+  assert.match(code.headers.get("content-type"), /^text\/javascript/);
+  assert.equal((await fetch(base + "/signin/../package.json")).status, 404);
+  assert.deepEqual(await (await fetch(api + "status")).json(), { available: true, network: "testnet" });
+  assert.equal((await fetch(api + "status", { headers: { origin: "https://other.example" } })).status, 403);
+  const post = (route, payload, token, from = origin) => fetch(api + route, {
+    method: "POST", headers: { origin: from, "content-type": "application/json", ...(token ? { cookie: token } : {}) },
+    body: JSON.stringify(payload)
+  });
+  const challenge = await post("challenge", input);
+  const assertion = f.assertion(await challenge.json());
+  const signedIn = await post("finish", { assertion }, cookie(challenge));
+  const session = cookie(signedIn);
+  assert.equal((await post("logout", {}, session, "https://other.example")).status, 403);
+  assert.equal((await post("session", {}, session)).status, 200);
+  const logout = await post("logout", {}, session);
+  assert.equal(logout.status, 200);
+  assert.equal(logout.headers.getSetCookie().filter(line => /Max-Age=0$/.test(line)).length, 2);
+  assert.equal((await post("session", {}, session)).status, 401);
+  const stock = createApp().listen(0, "127.0.0.1");
+  await once(stock, "listening");
+  t.after(() => new Promise(resolve => stock.close(resolve)));
+  const off = await fetch(`http://127.0.0.1:${stock.address().port}/api/v1/auth/status`);
+  assert.deepEqual(await off.json(), { available: false });
+});

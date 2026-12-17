@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { serveSignin } from "./signin-static.js";
 import { pathToFileURL } from "node:url";
 import { handlePrivateMetadata, metadataRoute } from "./private-metadata-route.js";
 import { createWalletAuth } from "./wallet-auth.js";
@@ -18,6 +19,7 @@ export function createApp({ stellarExpert = createStellarExpert(), walletAuth, p
       response.end(content);
     }
 
+    if (await serveSignin(request, response)) return;
     if (request.url?.startsWith("/api/v1/auth/")) {
       try { return await authenticate(request, send); }
       catch { return send(500, { error: "internal_error" }); }
