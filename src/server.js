@@ -27,11 +27,19 @@ export function createApp({ stellarExpert = createStellarExpert(), walletAuth, p
     }
     if (request.method !== "GET") return send(405, { error: "method_not_allowed" }, { allow: "GET" });
     if (request.url === "/health") return send(200, { status: "ok" });
-    const match = /^\/api\/v1\/stellar\/([^/?#]+)\/accounts\/([^/?#]+)$/.exec(request.url ?? "");
+    const match = /^\/api\/v1\/stellar\/([^/?#]+)\/accounts\/([^/?#]+)(?:\/(balances|activity))?(?:\?([^#]*))?$/.exec(request.url ?? "");
     if (!match) return send(404, { error: "route_not_found" });
 
     try {
-      return send(200, await stellarExpert.account(match[1], match[2]));
+      const [, network, address, resource, query] = match;
+      if (resource === "activity") {
+        const cursor = query === undefined ? undefined : /^cursor=([0-9]{1,20})$/.exec(query)?.[1];
+        if (query !== undefined && cursor === undefined) throw new ApiError(400, "invalid_activity_cursor");
+        return send(200, await stellarExpert.activity(network, address, cursor));
+      }
+      if (query !== undefined) return send(404, { error: "route_not_found" });
+      if (resource === "balances") return send(200, await stellarExpert.balances(network, address));
+      return send(200, await stellarExpert.account(network, address));
     } catch (error) {
       if (error instanceof ApiError) return send(error.status, { error: error.code });
       return send(500, { error: "internal_error" });
