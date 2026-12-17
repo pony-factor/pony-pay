@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { unavailableWalletAuth } from "./wallet-auth-unavailable.js";
 
 const code = /^[A-Z2-7]{56}$/;
 const token = () => randomBytes(32).toString("base64url");
@@ -53,9 +54,7 @@ async function json(request) {
 // for the exact attempt, not translate a client assertion into "verified".
 export function createWalletAuth({ origin, network, authority, now = Date.now } = {}) {
   if (authority === undefined) return (request, send) =>
-    request.method === "GET" && request.url === authPrefix + "status"
-      ? send(200, { available: false })
-      : send(503, { error: "wallet_auth_unavailable" });
+    unavailableWalletAuth(request.url?.slice(authPrefix.length), request.method, send);
   const url = new URL(origin);
   if (url.protocol !== "https:" || url.origin !== origin || !["public", "testnet"].includes(network) ||
       typeof authority.prepare !== "function" || typeof authority.verify !== "function") {

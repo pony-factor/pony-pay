@@ -58,8 +58,7 @@ Use a reviewed SEP-45 adapter or an independently reviewed proof for the chosen
 account contract; do not translate generic RPC success, StellarExpert responses,
 or the test fixture into affirmative owner decisions. The production-serving
 route, shared atomic challenge/session store, rate controls, and browser
-credentials/enrollment flow must be linked and verified separately. The stock
-server and Vercel remain unconfigured by this change.
+credentials/enrollment flow must be linked and verified separately. The stock Node server and Vercel Functions intentionally do not configure live authentication.
 
 ## First-party browser entry point
 
@@ -72,9 +71,25 @@ The same-origin logout route expires both host-only cookies and removes the
 current server-side session. Unconfirmed logout clears the visible account
 without claiming the server session ended. There are no third-party requests.
 
-The stock app reports unavailable. The Vercel build includes the entry page,
-but production auth endpoints, reviewed wallet policies, and enrollment remain
-separate prerequisites. Never enable a synthetic policy outside a disposable
-test. To test production-like user verification locally, serve with TLS, use
-a disposable Chromium virtual authenticator, and inject only synthetic
-credential policy and authorization adapters.
+## Vercel readiness
+
+Vercel builds the static site into `dist` and serves the native
+`api/v1/auth/` Functions from the same origin as `/signin/`. On an
+unconfigured deployment, `GET /api/v1/auth/status` returns
+`{"available":false}` with `Cache-Control: no-store`. The challenge, finish,
+session and logout POSTs return HTTP 503. They never issue cookies, read
+metadata, initiate WebAuthn, or accept a request header or environment flag
+as authorization. `/api/health` only reports liveness, not wallet readiness.
+
+Live sign-in still needs a reviewed, network-pinned wallet authority and a
+shared durable store with atomic challenge creation/consumption, session
+expiry/revocation and scoped rate limits across concurrent deployments. The
+existing process-local maps and private metadata repository do not provide
+that boundary. Browser enrollment and a real deployment verification are
+separate. Do not switch readiness to true until all of those prerequisites
+are tested together.
+
+Never enable a synthetic policy outside a disposable test. To test
+production-like user verification locally, serve with TLS, use a disposable
+Chromium virtual authenticator, and inject only synthetic credential policy
+and authorization adapters.
