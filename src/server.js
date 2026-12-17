@@ -1,0 +1,36 @@
+import { createServer } from "node:http";
+import { pathToFileURL } from "node:url";
+import { ApiError, createStellarExpert } from "./stellar-expert.js";
+
+export function createApp({ stellarExpert = createStellarExpert() } = {}) {
+  return createServer(async (request, response) => {
+    function send(status, payload, additional = {}) {
+      const content = JSON.stringify(payload);
+      response.writeHead(status, {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        ...additional
+      });
+      response.end(content);
+    }
+
+    if (request.method !== "GET") return send(405, { error: "method_not_allowed" }, { allow: "GET" });
+    if (request.url === "/health") return send(200, { status: "ok" });
+    const match = /^\/api\/v1\/stellar\/([^/?#]+)\/accounts\/([^/?#]+)$/.exec(request.url ?? "");
+    if (!match) return send(404, { error: "route_not_found" });
+
+    try {
+      return send(200, await stellarExpert.account(match[1], match[2]));
+    } catch (error) {
+      if (error instanceof ApiError) return send(error.status, { error: error.code });
+      return send(500, { error: "internal_error" });
+    }
+  });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  createApp().listen(Number(process.env.PORT ?? 3000), "127.0.0.1", () => {
+    console.log("Pony Pay API listening on loopback");
+  });
+}
