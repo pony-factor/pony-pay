@@ -3,6 +3,7 @@ import { createHash, generateKeyPairSync, sign, verify } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createApp } from "../src/server.js";
+import { createWalletAuthority } from "../src/wallet-authority.js";
 import { mockMetadata } from "../test-support/private-metadata-fixture.js";
 
 const origin = "https://pay.example.test";
@@ -174,4 +175,73 @@ test("private metadata HTTP fails closed without configured storage or trusted a
   const response = await noStore.metadata({ headers: { cookie: session } });
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { error: "private_metadata_unavailable" });
+});
+
+test("pinned wallet authority serves one real locally signed synthetic session", async t => {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const credentialId = b64("synthetic-credential");
+  const publicKeyPem = publicKey.export({ type: "spki", format: "pem" });
+  const at = 200000;
+  let policyOverrides = {}, verdictOverrides = {}, authorityCalls = 0, revokeDuring = false;
+  const authority = createWalletAuthority({
+    origin, network: "testnet", now: () => at,
+    async readPolicy(scope) {
+      return { ...scope, publicKeyPem, credentialId, revision: "fixture-v1",
+        checkedAt: at, role: "owner", status: "active", ...policyOverrides };
+    },
+    async authorizeAttempt(binding) {
+      authorityCalls++;
+      if (revokeDuring) policyOverrides = { status: "revoked" };
+      if (verdictOverrides.unavailable) throw Error("Synthetic authority outage");
+      return { ...binding, authorized: true, checkedAt: at, role: "owner", ...verdictOverrides };
+    },
+  });
+  const post = await start(t, { origin, network: "testnet", now: () => at, authority });
+  const attempt = async ({ signedOrigin = origin, flags = 5, rpIdOverride, corrupt = false } = {}) => {
+    const challenge = await post("challenge", input);
+    assert.equal(challenge.status, 200);
+    const options = await challenge.json();
+    const client = Buffer.from(JSON.stringify({ type: "webauthn.get", challenge: options.challenge,
+      origin: signedOrigin, crossOrigin: false }));
+    const auth = Buffer.concat([sha(rpIdOverride ?? options.rpId), Buffer.from([flags, 0, 0, 0, 0])]);
+    const signature = sign("sha256", Buffer.concat([auth, sha(client)]), privateKey);
+    if (corrupt) signature.fill(0);
+    const assertion = { id: credentialId, clientDataJSON: b64(client), authenticatorData: b64(auth), signature: b64(signature) };
+    return { finish: () => post("finish", { assertion }, cookie(challenge)) };
+  };
+  for (const options of [{ signedOrigin: "https://wrong.example.test" }, { flags: 1 },
+    { rpIdOverride: "wrong.example.test" }, { corrupt: true }]) {
+    const a = await attempt(options);
+    assert.equal((await a.finish()).status, 401);
+  }
+  assert.equal(authorityCalls, 0);
+  for (const invalid of [{ checkedAt: at - 30001 }, { network: "public" }, { role: "viewer" },
+    { status: "revoked" }, { account: address(2) }]) {
+    policyOverrides = invalid;
+    assert.equal((await post("challenge", input)).status, 401);
+  }
+  policyOverrides = {};
+  for (const invalid of [{ checkedAt: at - 30001 }, { network: "public" }, { role: "viewer" },
+    { origin: "https://wrong.example.test" }, { keyHash: "wrong-key" }, { challenge: "wrong-challenge" }]) {
+    verdictOverrides = invalid;
+    const a = await attempt();
+    const response = await a.finish();
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.has("set-cookie"), false);
+  }
+  verdictOverrides = { unavailable: true };
+  const offline = await attempt();
+  assert.equal((await offline.finish()).status, 503);
+  assert.equal((await offline.finish()).status, 401);
+  verdictOverrides = {};
+  revokeDuring = true;
+  const revoked = await attempt();
+  assert.equal((await revoked.finish()).status, 401);
+  policyOverrides = {};
+  revokeDuring = false;
+  const success = await attempt();
+  const outcomes = await Promise.all([success.finish(), success.finish()]);
+  assert.deepEqual(outcomes.map(r => r.status).sort(), [200,401]);
+  const session = outcomes.find(result => result.ok);
+  assert.deepEqual(await (await post("session", {}, cookie(session))).json(), input);
 });

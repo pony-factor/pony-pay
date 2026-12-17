@@ -29,3 +29,34 @@ Secure, HttpOnly, SameSite=Strict cookies. The browser-bound challenge is
 consumed before awaiting verification. The current bounded in-memory maps are
 for a single process; production replicas require a shared atomic TTL store,
 rate controls, verifier timeouts, and security review.
+
+## Opt-in authority contract
+
+`createWalletAuthority` is a reusable, opt-in verifier for a reviewed policy source,
+not a production configuration. Callers must inject both trusted callbacks:
+`readPolicy(scope, { signal })` for an active, fresh owner credential bound to the
+same account, network, origin and RP ID; and `authorizeAttempt(binding, { signal })`
+for an independently checked, matching owner verdict for the exact nonce-derived
+challenge, pinned key, policy revision and expiry. Callbacks must use trusted
+providers, honor cancellation, and use `checkedAt` based on actual verification.
+The adapter re-reads policy before issuing authorization and rejects missing,
+stale, changed, withdrawn or mismatched decisions.
+
+The Node verifier checks the WebAuthn assertion's challenge, origin, RP ID hash,
+user presence and verification, and P-256/ES256 signature. It accepts the
+extension-free assertion form. See the [WebAuthn assertion verification rules](https://www.w3.org/TR/webauthn-3/#sctn-verifying-assertion).
+A valid platform signature without the independent owner verdict cannot create a
+session. The current Pony Pay challenge is app-specific, **not** a
+[SEP-45 challenge](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0045.md)
+and must not be passed to that protocol. The local HTTP regression uses generated
+keys and a synthetic policy/verdict, and does not simulate or submit a Stellar
+transaction.
+
+Before a production enablement, select and review a network-pinned smart account
+implementation, credential policy source, and protocol-specific custody proof.
+Use a reviewed SEP-45 adapter or an independently reviewed proof for the chosen
+account contract; do not translate generic RPC success, StellarExpert responses,
+or the test fixture into affirmative owner decisions. The production-serving
+route, shared atomic challenge/session store, rate controls, and browser
+credentials/enrollment flow must be linked and verified separately. The stock
+server and Vercel remain unconfigured by this change.
