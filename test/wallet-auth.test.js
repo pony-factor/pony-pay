@@ -1,0 +1,120 @@
+import { once } from "node:events";
+import { createHash, generateKeyPairSync, sign, verify } from "node:crypto";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createApp } from "../src/server.js";
+
+const origin = "https://pay.example.test";
+const b64 = bytes => Buffer.from(bytes).toString("base64url");
+const sha = value => createHash("sha256").update(value).digest();
+function address(byte) {
+  const raw = Buffer.concat([Buffer.from([16]), Buffer.alloc(32, byte), Buffer.alloc(2)]);
+  let crc = 0;
+  for (const data of raw.subarray(0, 33)) {
+    crc ^= data << 8;
+    for (let index = 0; index < 8; index++) crc = ((crc << 1) ^ (crc & 32768 ? 0x1021 : 0)) & 65535;
+  }
+  raw.writeUInt16LE(crc, 33);
+  const bits = [...raw].map(n => n.toString(2).padStart(8, "0")).join("");
+  return bits.match(/.{5}/g).map(n => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[parseInt(n, 2)]).join("");
+}
+
+async function start(t, walletAuth) {
+  const server = createApp({ walletAuth }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return (route, payload, cookie, requestOrigin = origin) => fetch(
+    `http://127.0.0.1:${server.address().port}/api/v1/auth/${route}`,
+    { method: "POST", headers: { origin: requestOrigin, "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+      body: JSON.stringify(payload) });
+}
+
+function fixture() {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  let at = 100000;
+  const authority = {
+    async prepare(context) {
+      if (context.account !== address(1)) return null;
+      return { challenge: b64(sha(JSON.stringify(context))), credentialId: "fixture-credential", policyId: "fixture-policy" };
+    },
+    async verify(attempt, a) {
+      const clientBytes = Buffer.from(a.clientDataJSON, "base64url");
+      const authData = Buffer.from(a.authenticatorData, "base64url");
+      const client = JSON.parse(clientBytes);
+      if (attempt.account !== address(1) || attempt.network !== "testnet" ||
+          client.type !== "webauthn.get" || client.origin !== attempt.origin || client.crossOrigin ||
+          client.challenge !== attempt.challenge || a.id !== attempt.credentialId ||
+          authData.length !== 37 || !authData.subarray(0, 32).equals(sha(attempt.rpId)) || (authData[32] & 5) !== 5 ||
+          !verify("sha256", Buffer.concat([authData, sha(clientBytes)]), publicKey, Buffer.from(a.signature, "base64url"))) return null;
+      return { authorized: true, userVerified: true, challenge: attempt.challenge, policyId: attempt.policyId,
+        account: attempt.account, network: attempt.network, credentialId: attempt.credentialId };
+    }
+  };
+  return {
+    walletAuth: { origin, network: "testnet", authority, now: () => at },
+    advance: delta => { at += delta; },
+    assertion(options, signedOrigin = origin, flags = 5) {
+      const client = Buffer.from(JSON.stringify({ type: "webauthn.get", origin: signedOrigin, challenge: options.challenge, crossOrigin: false }));
+      const authData = Buffer.concat([sha(options.rpId), Buffer.from([flags, 0, 0, 0, 0])]);
+      return { id: options.credentialId, clientDataJSON: b64(client), authenticatorData: b64(authData),
+        signature: b64(sign("sha256", Buffer.concat([authData, sha(client)]), privateKey)) };
+    }
+  };
+}
+const input = { account: address(1), network: "testnet" };
+const cookie = r => r.headers.getSetCookie()[0].split(";")[0];
+
+test("stock app does not start an authentication session", async t => {
+  const post = await start(t);
+  const response = await post("challenge", input);
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.has("set-cookie"), false);
+});
+
+test("real signed synthetic assertion yields one hardened session, concurrent replay loses", async t => {
+  const f = fixture(), post = await start(t, f.walletAuth);
+  const challenge = await post("challenge", input);
+  assert.equal(challenge.status, 200);
+  const assertion = f.assertion(await challenge.json());
+  const [a, b] = await Promise.all([post("finish", { assertion }, cookie(challenge)), post("finish", { assertion }, cookie(challenge))]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 401]);
+  const session = [a, b].find(x => x.ok);
+  assert.match(session.headers.getSetCookie()[0], /; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=300$/);
+  assert.deepEqual(await (await post("session", {}, cookie(session))).json(), input);
+  f.advance(300001);
+  assert.equal((await post("session", {}, cookie(session))).status, 401);
+});
+
+test("origin, network, unsupported address or wallet, forged proof and stale challenges fail closed", async t => {
+  const f = fixture(), post = await start(t, f.walletAuth);
+  assert.equal((await post("challenge", input, null, "https://elsewhere.example")).status, 403);
+  for (const body of [{ ...input, network: "public" }, { ...input, account: input.account.slice(0,-1) + "!" }]) {
+    assert.equal((await post("challenge", body)).status, 400);
+  }
+  assert.equal((await post("challenge", { ...input, account: address(2) })).status, 401);
+  for (const bad of [o => f.assertion(o, "https://elsewhere.example"), o => f.assertion(o, origin, 1),
+                    o => ({ ...f.assertion(o), signature: b64("forged") }),
+                    o => ({ ...f.assertion(o), id: "wrong-key" }),
+                    o => f.assertion({ ...o, challenge: b64(sha("unrelated challenge")) })]) {
+    const ch = await post("challenge", input), o = await ch.json();
+    const result = await post("finish", { assertion: bad(o) }, cookie(ch));
+    assert.equal(result.status, 401);
+    assert.equal(result.headers.has("set-cookie"), false);
+  }
+  const ch = await post("challenge", input);
+  f.advance(90001);
+  assert.equal((await post("finish", { assertion: f.assertion(await ch.json()) }, cookie(ch))).status, 401);
+});
+
+test("trusted adapter mismatches and outages do not mint sessions", async t => {
+  const f = fixture(), post = await start(t, f.walletAuth);
+  const verifyProof = f.walletAuth.authority.verify;
+  for (const overrides of [{account: address(2)}, {network: "public"}, { policyId: "rotated" }, { authorized: false }]) {
+    f.walletAuth.authority.verify = async (...args) => ({ ...await verifyProof(...args), ...overrides });
+    const ch = await post("challenge", input);
+    assert.equal((await post("finish", { assertion: f.assertion(await ch.json()) }, cookie(ch))).status, 401);
+  }
+  f.walletAuth.authority.verify = async () => { throw Error("offline"); };
+  const ch = await post("challenge", input);
+  assert.equal((await post("finish", { assertion: f.assertion(await ch.json()) }, cookie(ch))).status, 503);
+});

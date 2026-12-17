@@ -1,8 +1,10 @@
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
+import { createWalletAuth } from "./wallet-auth.js";
 import { ApiError, createStellarExpert } from "./stellar-expert.js";
 
-export function createApp({ stellarExpert = createStellarExpert() } = {}) {
+export function createApp({ stellarExpert = createStellarExpert(), walletAuth } = {}) {
+  const authenticate = createWalletAuth(walletAuth);
   return createServer(async (request, response) => {
     function send(status, payload, additional = {}) {
       const content = JSON.stringify(payload);
@@ -15,6 +17,10 @@ export function createApp({ stellarExpert = createStellarExpert() } = {}) {
       response.end(content);
     }
 
+    if (request.url?.startsWith("/api/v1/auth/")) {
+      try { return await authenticate(request, send); }
+      catch { return send(500, { error: "internal_error" }); }
+    }
     if (request.method !== "GET") return send(405, { error: "method_not_allowed" }, { allow: "GET" });
     if (request.url === "/health") return send(200, { status: "ok" });
     const match = /^\/api\/v1\/stellar\/([^/?#]+)\/accounts\/([^/?#]+)$/.exec(request.url ?? "");
