@@ -15,19 +15,116 @@ const encode = value => btoa(String.fromCharCode(...new Uint8Array(value)))
   .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 const request = (suffix, body) => fetch(prefix + suffix, {
   method: body === undefined ? "GET" : "POST",
-  credentials: "same-origin", redirect: "error", cache: "no-store",
+  credentials: "same-origin", redirect: "error", cache: "no-store", referrerPolicy: "same-origin",
   signal: AbortSignal.timeout(8_000),
   ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
 });
 
+const labelInput = byId("wallet-label-input");
+const labelSave = byId("wallet-label-save");
+const labelRefresh = byId("wallet-label-refresh");
+const labelStatus = text => { byId("wallet-label-status").textContent = text; };
+let labelRequest;
+let labelVersion = null;
+let labelSession = false;
+
+function clearLabel() {
+  labelRequest?.abort();
+  labelRequest = undefined;
+  labelSession = false;
+  labelVersion = null;
+  labelInput.value = "";
+  labelInput.disabled = true;
+  labelSave.disabled = true;
+  labelRefresh.hidden = true;
+  labelStatus("");
+}
+
+function validLabel(value) {
+  return typeof value === "string" && value.length > 0 && value === value.trim() &&
+    new TextEncoder().encode(value).length <= 96 && !/[\p{C}\p{Zl}\p{Zp}]/u.test(value);
+}
+
+async function updateLabel(writing) {
+  if (!labelSession || labelRequest || (writing && labelVersion === null)) return;
+  const value = labelInput.value;
+  if (writing && !validLabel(value)) {
+    labelStatus("Use 1–96 UTF-8 bytes with no leading or trailing space or control characters.");
+    return;
+  }
+  const controller = new AbortController();
+  labelRequest = controller;
+  labelInput.disabled = true;
+  labelSave.disabled = true;
+  labelRefresh.hidden = true;
+  const expectedVersion = labelVersion;
+  labelVersion = null;
+  labelStatus(writing ? "Saving label…" : "Loading saved label…");
+  try {
+    const response = await fetch("/api/v1/private/metadata", {
+      method: writing ? "PUT" : "GET",
+      credentials: "same-origin", redirect: "error", cache: "no-store", referrerPolicy: "same-origin",
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]),
+      ...(writing ? { headers: { "content-type": "application/json" },
+        body: JSON.stringify({ expectedVersion, label: value }) } : {})
+    });
+    if (labelRequest !== controller) return;
+    if (response.status === 401) {
+      setSession(null);
+      status("Your wallet session ended. Sign in again.");
+      return;
+    }
+    if (writing && response.status === 409) {
+      labelStatus("The saved label changed elsewhere. Reload it before trying another edit.");
+      return;
+    }
+    if (!response.ok) throw Error("Private label unavailable");
+    const data = await response.json();
+    if (labelRequest !== controller) return;
+    const record = data?.metadata;
+    if (record === null && !writing) {
+      labelInput.value = "";
+      labelVersion = 0;
+      labelStatus("No label saved.");
+    } else if (validLabel(record?.label) && Number.isSafeInteger(record.version) && record.version > 0 &&
+        (!writing || (record.version === expectedVersion + 1 && record.label === value))) {
+      labelInput.value = record.label;
+      labelVersion = record.version;
+      labelStatus(writing ? "Label saved." : "Saved label loaded.");
+    } else throw Error("Invalid label response");
+  } catch {
+    if (labelRequest !== controller) return;
+    labelStatus(writing ? "Could not confirm the save. Reload the saved label before trying again." :
+      "The private label is unavailable.");
+  } finally {
+    if (labelRequest === controller) {
+      labelRequest = undefined;
+      labelInput.disabled = labelVersion === null;
+      labelSave.disabled = labelVersion === null;
+      labelRefresh.hidden = labelVersion !== null;
+    }
+  }
+}
+
+byId("wallet-label").addEventListener("submit", event => {
+  event.preventDefault();
+  void updateLabel(true);
+});
+labelRefresh.addEventListener("click", () => void updateLabel(false));
+
 function setSession(principal) {
   const valid = typeof principal?.account === "string" && accountPattern.test(principal.account) &&
     principal.network === network && supportedNetwork(principal.network);
+  clearLabel();
   byId("signed-account").textContent = valid ? principal.account : "";
   byId("signed-network").textContent = valid ? (network === "public" ? "Mainnet" : "Testnet") : "";
   byId("session").hidden = !valid;
   byId("signin").hidden = valid || !network;
-  if (valid) byId("account").value = "";
+  if (valid) {
+    byId("account").value = "";
+    labelSession = true;
+    void updateLabel(false);
+  }
   return valid;
 }
 

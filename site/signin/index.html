@@ -27,6 +27,14 @@
   <section id="session" hidden aria-labelledby="session-title">
     <h2 id="session-title">Wallet session</h2>
     <dl><dt>Account</dt><dd id="signed-account"></dd><dt>Network</dt><dd id="signed-network"></dd></dl>
+    <form id="wallet-label" autocomplete="off">
+      <label for="wallet-label-input">Private wallet label</label>
+      <p id="wallet-label-help">Only for your signed-in wallet on this network. It is not a public profile or transaction memo.</p>
+      <input id="wallet-label-input" disabled required maxlength="96" autocomplete="off" spellcheck="false" aria-describedby="wallet-label-help wallet-label-status">
+      <button id="wallet-label-save" type="submit" disabled>Save label</button>
+      <button id="wallet-label-refresh" type="button" hidden>Reload saved label</button>
+      <p id="wallet-label-status" role="status"></p>
+    </form>
     <button id="logout" class="cta" type="button">Sign out</button>
   </section>
 </main>
