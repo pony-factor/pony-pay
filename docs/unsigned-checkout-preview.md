@@ -30,3 +30,14 @@ to the exact preview origin; the one-use per-frame token binds the demo session,
 not merchant identity or transaction replay across frame loads. Invalid inputs
 leave the preview unchanged. There is no reply, wallet, callback, or payment.
 This example is not part of the deployed site or its API.
+
+For an optional Chromium smoke test, use a local Chromium executable and an
+existing Puppeteer Core module entry point:
+
+```sh
+PUPPETEER_MODULE=/absolute/path/to/puppeteer-core.js \
+  CHROMIUM_BINARY=/absolute/path/to/chromium \
+  node examples/checkout-embed/browser-smoke.mjs
+```
+
+The default Node test suite does not require a browser or a driver.
