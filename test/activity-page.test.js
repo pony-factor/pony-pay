@@ -70,12 +70,12 @@ test("activity retries the exact cursor and ignores a successful reply after cha
   assert.equal(control("transactions").rows, previousRows, "reject non-descending cursor");
   dispatch("older", "click");
   assert.equal(fetches[3].path, fetches[1].path);
-  control("network").value = "public";
+  control("network").value = "mainnet";
   dispatch("network", "input");
   assert.equal(fetches[3].options.signal.aborted, true);
   dispatch("lookup", "submit");
-  assert.match(fetches[4].path, /^\/api\/v1\/stellar\/public\//);
-  reply(4, [22], null, "public");
+  assert.match(fetches[4].path, /^\/api\/v1\/stellar\/mainnet\//);
+  reply(4, [22], null, "mainnet");
   await settle();
   const currentRows = control("transactions").rows;
   assert.equal(currentRows.length, 1);
@@ -83,4 +83,29 @@ test("activity retries the exact cursor and ignores a successful reply after cha
   await settle();
   assert.equal(control("transactions").rows, currentRows);
   assert.equal(control("older").hidden, true);
+});
+
+test("each lookup selector value reaches the real activity adapter", async t => {
+  const { createStellarExpert } = await import("../src/stellar-expert.js");
+  const seen = [];
+  const app = createApp({ stellarExpert: createStellarExpert({
+    async fetchImpl(url) {
+      assert.equal(url.origin, "https://api.stellar.expert");
+      seen.push(url.pathname);
+      return Response.json({ _embedded: { records: [] } });
+    }
+  }) }).listen(0, "127.0.0.1");
+  await once(app, "listening");
+  t.after(() => new Promise(resolve => app.close(resolve)));
+  const origin = "http://127.0.0.1:" + app.address().port;
+  const address = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
+  const html = await (await fetch(origin + "/activity/")).text();
+  const networks = Array.from(html.matchAll(/<option value="([^"]+)">/g), m => m[1]);
+  assert.deepEqual(networks, ["testnet", "mainnet"]);
+  for (const network of networks) {
+    const response = await fetch(origin + "/api/v1/stellar/" + network + "/accounts/" + address + "/activity");
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).network, network);
+  }
+  assert.deepEqual(seen, ["/explorer/testnet/tx", "/explorer/public/tx"]);
 });
