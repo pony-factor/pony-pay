@@ -22,7 +22,8 @@ test("local activity UI is same-origin, does not query a provider itself, and de
 
 test("activity retries the exact cursor and ignores a successful reply after changing scope", async () => {
   const fetches = [];
-  const controls = new Map(["lookup", "network", "address", "older", "transactions", "status"].map(id => [id, {
+  const balanceFetches = [];
+  const controls = new Map(["lookup", "network", "address", "older", "transactions", "status", "balances", "balance-status"].map(id => [id, {
     listeners: {},
     addEventListener(type, handler) { this.listeners[type] = handler; },
     replaceChildren(...rows) { this.rows = rows; }
@@ -35,7 +36,7 @@ test("activity retries the exact cursor and ignores a successful reply after cha
   const script = await readFile(new URL("../site/activity/activity.js", import.meta.url), "utf8");
   vm.runInNewContext(script, {
     document: { getElementById: control, createElement() { return {}; } },
-    fetch: (path, options) => new Promise(resolve => { fetches.push({ path, options, resolve }); }),
+    fetch: (path, options) => new Promise(resolve => { (path.endsWith("/balances") ? balanceFetches : fetches).push({ path, options, resolve }); }),
     AbortController,
     AbortSignal
   });
@@ -76,13 +77,48 @@ test("activity retries the exact cursor and ignores a successful reply after cha
   dispatch("lookup", "submit");
   assert.match(fetches[4].path, /^\/api\/v1\/stellar\/mainnet\//);
   reply(4, [22], null, "mainnet");
+  const issuer1 = "G" + "A".repeat(55);
+  const issuer2 = "G" + "B".repeat(55);
+  const claim = (network, status, balances) => ({
+    ok: true, async json() { return { address, network, source: "StellarExpert", status, balances }; }
+  });
+  assert.equal(balanceFetches[0].options.signal.aborted, true);
+  assert.equal(balanceFetches[1].options.credentials, "omit");
+  assert.equal(balanceFetches[1].path, fetches[4].path.replace(/activity$/, "balances"));
+  balanceFetches[1].resolve(claim("mainnet", "reported", [
+    { amountBaseUnits: "90071992547409931234567", asset: { kind: "issued", code: "USD", issuer: issuer1, decimals: 7 } },
+    { amountBaseUnits: "0", asset: { kind: "issued", code: "USD", issuer: issuer2, decimals: 7 } },
+    { amountBaseUnits: "123", asset: { kind: "contract", contract: address, decimals: null } }
+  ]));
   await settle();
   const currentRows = control("transactions").rows;
   assert.equal(currentRows.length, 1);
+  const currentBalances = control("balances").rows;
+  assert.deepEqual(Array.from(currentBalances, row => row.textContent), [
+    "9007199254740993.1234567 USD · Issuer " + issuer1,
+    "0 USD · Issuer " + issuer2,
+    "123 base units · Contract " + address + " (decimal precision not reported)"
+  ]);
+  balanceFetches[0].resolve(claim("testnet", "unknown_or_empty", []));
   reply(3, [90, 89], null);
   await settle();
   assert.equal(control("transactions").rows, currentRows);
   assert.equal(control("older").hidden, true);
+  assert.equal(control("balances").rows, currentBalances);
+  dispatch("lookup", "submit");
+  balanceFetches[2].resolve(claim("mainnet", "unknown_or_empty", []));
+  await settle();
+  assert.match(control("balance-status").textContent, /missing balance coverage/);
+  dispatch("lookup", "submit");
+  balanceFetches[3].resolve(claim("mainnet", "reported", []));
+  await settle();
+  assert.match(control("balance-status").textContent, /no balance entries/);
+  dispatch("lookup", "submit");
+  balanceFetches[4].resolve(claim("mainnet", "reported", [
+    { amountBaseUnits: 23, asset: { kind: "native", code: "XLM", decimals: 7 } }
+  ]));
+  await settle();
+  assert.match(control("balance-status").textContent, /Could not load/);
 });
 
 test("each lookup selector value reaches the real activity adapter", async t => {

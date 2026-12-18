@@ -70,7 +70,10 @@ transaction as proof of success. Clicking the demo does not submit anything.
 
 With the local Node server running, open `http://localhost:3000/activity/`.
 Select the network and enter a public Stellar account or contract address.
-The page only reads the existing same-origin activity API. It does not store
+The page uses the existing same-origin activity and balances APIs.
+Balances are provider-reported holdings, not verified or spendable amounts.
+Issued assets are identified by issuer, and tokens without reported decimal
+precision are shown in base units. The page does not store
 the address or request authority, and it does not send a transaction. The
 lookup sends the public address to StellarExpert through the server. The
 page is not included in the static Vercel build; the public proxy is not
