@@ -3,7 +3,7 @@ const status = message => { element("status").textContent = message; };
 const results = element("transactions");
 const older = element("older");
 const addressPattern = /^[GC][A-Z2-7]{55}$/;
-const networks = new Set(["testnet", "public"]);
+const networks = new Set(["testnet", "mainnet"]);
 const validCursor = value => typeof value === "string" && /^(0|[1-9][0-9]{0,19})$/.test(value) &&
   BigInt(value) <= 18446744073709551615n;
 let request;
