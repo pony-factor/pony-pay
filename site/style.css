@@ -329,3 +329,5 @@ footer.bar {
 }
 
 #transactions li { overflow-wrap: anywhere; }
+
+#balances li{overflow-wrap:anywhere;margin-bottom:.5rem}

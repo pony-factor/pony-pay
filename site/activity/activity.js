@@ -28,6 +28,69 @@ function parsePage(data, expected, before) {
   return data;
 }
 
+const balances = element("balances");
+const balanceStatus = message => { element("balance-status").textContent = message; };
+let balanceRequest;
+
+function balanceText(row) {
+  const asset = row?.asset;
+  const units = row?.amountBaseUnits;
+  if (!asset || typeof units !== "string" || !/^(0|[1-9][0-9]{0,38})$/.test(units)) throw Error("Invalid amount");
+  if (asset.kind === "contract" && asset.decimals === null && typeof asset.contract === "string" && /^C[A-Z2-7]{55}$/.test(asset.contract)) {
+    return units + " base units · Contract " + asset.contract + " (decimal precision not reported)";
+  }
+  if (asset.decimals !== 7) throw Error("Invalid precision");
+  const padded = units.padStart(8, "0");
+  const fraction = padded.slice(-7).replace(/0+$/, "");
+  const amount = padded.slice(0, -7) + (fraction ? "." + fraction : "");
+  if (asset.kind === "native" && asset.code === "XLM") return amount + " XLM · Native asset";
+  if (asset.kind === "issued" && typeof asset.code === "string" && typeof asset.issuer === "string" &&
+      /^[A-Za-z0-9]{1,12}$/.test(asset.code) && /^G[A-Z2-7]{55}$/.test(asset.issuer)) {
+    return amount + " " + asset.code + " · Issuer " + asset.issuer;
+  }
+  if (asset.kind === "liquidity_pool" && typeof asset.pool === "string" && /^L[A-Z2-7]{55}$/.test(asset.pool)) {
+    return amount + " shares · Liquidity pool " + asset.pool;
+  }
+  throw Error("Invalid asset");
+}
+
+async function loadBalances(selected) {
+  balanceRequest?.abort();
+  const current = new AbortController();
+  balanceRequest = current;
+  balances.replaceChildren();
+  balanceStatus("Loading reported balances…");
+  try {
+    const path = "/api/v1/stellar/" + selected.network + "/accounts/" + selected.address + "/balances";
+    const response = await fetch(path, { redirect: "error", cache: "no-store", credentials: "omit",
+      signal: AbortSignal.any([current.signal, AbortSignal.timeout(8000)]) });
+    if (balanceRequest !== current) return;
+    if (response.status === 404) {
+      balanceStatus("StellarExpert could not find a balance record for this address.");
+      return;
+    }
+    if (!response.ok) throw Error("Balances unavailable");
+    const data = await response.json();
+    if (balanceRequest !== current) return;
+    if (!data || data.source !== "StellarExpert" || data.network !== selected.network ||
+        data.address !== selected.address || !Array.isArray(data.balances)) throw Error("Invalid balances");
+    if (data.status === "unknown_or_empty" && selected.address.startsWith("C") && !data.balances.length) {
+      balanceStatus("StellarExpert cannot distinguish an empty contract from missing balance coverage.");
+      return;
+    }
+    if (data.status !== "reported") throw Error("Invalid balance coverage");
+    const rows = data.balances.map(row => {
+      const item = document.createElement("li");
+      item.textContent = balanceText(row);
+      return item;
+    });
+    balances.replaceChildren(...rows);
+    balanceStatus(rows.length ? "Balances reported by StellarExpert." : "StellarExpert reported no balance entries.");
+  } catch {
+    if (balanceRequest === current) balanceStatus("Could not load reported balances. Try the lookup again.");
+  }
+}
+
 async function load() {
   const selected = selection;
   const before = cursor;
@@ -72,11 +135,16 @@ element("lookup").addEventListener("submit", event => {
   results.replaceChildren();
   older.hidden = true;
   void load();
+  void loadBalances(selection);
 });
 older.addEventListener("click", () => { if (cursor !== null && !older.disabled) void load(); });
 
 for (const id of ["network", "address"]) element(id).addEventListener("input", () => {
   request?.abort();
+  balanceRequest?.abort();
+  balanceRequest = undefined;
+  balances.replaceChildren();
+  balanceStatus("Submit the new lookup to see reported balances.");
   request = undefined;
   selection = undefined;
   cursor = null;
