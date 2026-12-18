@@ -46,7 +46,7 @@ The Node verifier checks the WebAuthn assertion's challenge, origin, RP ID hash,
 user presence and verification, and P-256/ES256 signature. It accepts the
 extension-free assertion form. See the [WebAuthn assertion verification rules](https://www.w3.org/TR/webauthn-3/#sctn-verifying-assertion).
 A valid platform signature without the independent owner verdict cannot create a
-session. The current Pony Pay challenge is app-specific, **not** a
+session. The current Pony Cash challenge is app-specific, **not** a
 [SEP-45 challenge](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0045.md)
 and must not be passed to that protocol. The local HTTP regression uses generated
 keys and a synthetic policy/verdict, and does not simulate or submit a Stellar

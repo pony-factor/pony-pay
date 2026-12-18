@@ -24,7 +24,7 @@ contact Stellar or submit transactions.
 bash scripts/test-openzeppelin-passkeys.sh /path/to/stellar-contracts-v0.8.0
 ```
 
-The reference verifier does not replace Pony Pay's independently required
+The reference verifier does not replace Pony Cash's independently required
 origin, RP-ID hash, credential enrollment, and current account-policy checks.
 Before wiring a live authority, select a deployment, pin the account and all
 verifier/policy Wasm hashes, and establish that its actual sign-in rule requires

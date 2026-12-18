@@ -9,7 +9,7 @@ const lookup = createLookup(origin);
 let revision = 0;
 
 $("mode").textContent = origin
-  ? "Developer build. A lookup sends the public address to local Pony Pay, which queries StellarExpert."
+  ? "Developer build. A lookup sends the public address to local Pony Cash, which queries StellarExpert."
   : "Live lookups aren’t available in this prelaunch build. Try the offline demo without an account.";
 form.hidden = !origin;
 

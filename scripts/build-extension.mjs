@@ -9,7 +9,7 @@ await cp(new URL("../extension/", import.meta.url), target, { recursive: true })
 if (mode === "local") {
   const file = join(target, "manifest.json");
   const manifest = JSON.parse(await readFile(file, "utf8"));
-  manifest.name = "Pony Pay (Local Development)";
+  manifest.name = "Pony Cash (Local Development)";
   manifest.host_permissions = ["http://127.0.0.1/*"];
   manifest.content_security_policy.extension_pages = manifest.content_security_policy.extension_pages
     .replace("connect-src 'none'", "connect-src http://127.0.0.1:3000");

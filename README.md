@@ -1,5 +1,7 @@
-# pony-pay
-Fandom consideration service with the 3Cs
+# Pony Cash
+
+Fandom consideration service with the 3Cs. The public site is a prelaunch
+concept, not a live wallet or payment service. The examples below run locally.
 
 ## Stellar read-only API
 
@@ -52,7 +54,7 @@ addresses, or show personal profiles.
 
 Create a disposable unpacked package with
 `node scripts/build-extension.mjs prelaunch`. For development only,
-start the Pony Pay Node API on its default loopback port and run
+start the Pony Cash Node API on its default loopback port and run
 `node scripts/build-extension.mjs local`. The script prints the package
 directory. Load that directory as an unpacked extension in a disposable
 Chromium profile; do not distribute the local build. Its one host permission
@@ -61,7 +63,7 @@ is loopback, with a content-security policy and runtime limited to
 that port. No origin setting is exposed.
 
 Submitting a checksum-valid public G-address or C-address in the local build
-sends that address to Pony Pay, whose backend queries StellarExpert. Use
+sends that address to Pony Cash, whose backend queries StellarExpert. Use
 Testnet for testing. Mainnet can report that its provider plan is unavailable.
 The popup never treats an unavailable response as a zero balance or a
 transaction as proof of success. Clicking the demo does not submit anything.
@@ -78,3 +80,29 @@ the address or request authority, and it does not send a transaction. The
 lookup sends the public address to StellarExpert through the server. The
 page is not included in the static Vercel build; the public proxy is not
 enabled there.
+
+
+## Private wallet label
+
+The local `/signin/` page shows a private wallet label editor only after a
+verified wallet session. It reads and updates the label for that wallet and
+network; if another session changes the label first, reload the saved version
+before editing again. Signing out clears the editor. The label is not a
+public profile or a transaction memo.
+
+This workflow needs a trusted wallet verifier and an explicitly injected
+metadata store. Both remain unavailable in the stock deployment. See the
+[private metadata guide](docs/private-metadata.md) for those requirements;
+the offline tests use synthetic wallet sessions.
+
+## Merchant checkout previews
+
+Run `node scripts/preview-checkout.mjs` to validate and display one unsigned
+synthetic Testnet checkout intent. To try the iframe example, run
+`node examples/checkout-embed/server.mjs`, open the printed loopback URL,
+and click **Show unsigned preview** once the frame loads.
+
+The CLI and iframe are developer examples, not live checkout. They do not
+connect a wallet, sign or send a payment, call a merchant back, or report
+settlement. See the [unsigned checkout preview guide](docs/unsigned-checkout-preview.md)
+for the input format and local browser checks.
