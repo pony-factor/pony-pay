@@ -1,0 +1,17 @@
+{
+  "kitRevision": "378d53d309494d26ae47520f7768430f6a7bf499",
+  "kitVersion": "0.11.1",
+  "account": {
+    "sourceRevision": "ddc327eb92d63709436da3a8455f641c2d5476c5",
+    "cargoPackage": "multisig-account-example",
+    "bytes": 48273,
+    "sha256": "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1"
+  },
+  "verifier": {
+    "sourceRevision": "1e513890ecf79833c9d6e7ef38a9358001c0b111",
+    "cargoPackage": "multisig-webauthn-verifier-example",
+    "upstreamTestnetId": "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
+    "bytes": 12105,
+    "sha256": "e63a030d0f1a1481e36059a4837c433083b33e704c1f9625b7314795b6d72b76"
+  }
+}
