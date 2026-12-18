@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { preflight, verifyArtifact } from "../scripts/preflight-testnet-wallet.mjs";
 
@@ -42,6 +42,23 @@ test("CLI refuses fake Wasm and outputs no success record", () => {
     assert.equal(result.status, 1);
     assert.equal(result.stdout, "");
     assert.match(result.stderr, /^artifact_does_not_match_pin\s*$/);
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
+
+test("the CLI still rejects non-Testnet when its directory is reached through a symlink", () => {
+  const directory = mkdtempSync(join(tmpdir(), "pony-wallet-alias-"));
+  try {
+    const alias = join(directory, "scripts");
+    symlinkSync(resolve("scripts"), alias, "dir");
+    const result = spawnSync(process.execPath, [
+      join(alias, "preflight-testnet-wallet.mjs"), "mainnet", "missing", "missing"
+    ], { encoding: "utf8" });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /^usage:/);
   } finally {
     rmSync(directory, { force: true, recursive: true });
   }

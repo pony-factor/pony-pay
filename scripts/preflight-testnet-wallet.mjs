@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, realpathSync } from "node:fs";
 import { open, readFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const pins = JSON.parse(await readFile(new URL("../config/testnet-wallet.json", import.meta.url), "utf8"));
 const wasmHeader = Buffer.from("0061736d01000000", "hex");
@@ -49,7 +49,17 @@ export async function preflight(args) {
   };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+function invokedDirectly() {
+  if (!process.argv[1]) return false;
+  try {
+    // macOS can resolve /tmp to /private/tmp in the module URL but not argv.
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
   try {
     console.log(JSON.stringify(await preflight(process.argv.slice(2))));
   } catch (error) {
