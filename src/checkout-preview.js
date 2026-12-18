@@ -23,7 +23,7 @@ function classicAccount(value) {
 }
 
 export function previewCheckout(serialized, merchantFixture, nowSeconds) {
-  if (typeof serialized !== "string" || Buffer.byteLength(serialized) > 1024 ||
+  if (typeof serialized !== "string" || new TextEncoder().encode(serialized).byteLength > 1024 ||
       !Number.isSafeInteger(nowSeconds) || nowSeconds < 0) reject();
   let intent;
   try { intent = JSON.parse(serialized); } catch { reject(); }

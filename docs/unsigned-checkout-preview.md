@@ -19,3 +19,14 @@ Caller-supplied intent data is untrusted. Matching a local fixture checks scope,
 not merchant authority. A future handoff needs independent merchant identity,
 verification of the exact signed invoice, fresh replay state, explicit wallet
 confirmation, and separate authoritative settlement reconciliation.
+
+## Local merchant frame
+
+Run `node examples/checkout-embed/server.mjs`, open the printed loopback URL,
+and click **Show unsigned preview** after the frame loads. The two ephemeral
+loopback origins are intentionally different. The preview only accepts messages
+from its configured merchant origin and actual parent window. The parent sends
+to the exact preview origin; the one-use per-frame token binds the demo session,
+not merchant identity or transaction replay across frame loads. Invalid inputs
+leave the preview unchanged. There is no reply, wallet, callback, or payment.
+This example is not part of the deployed site or its API.
